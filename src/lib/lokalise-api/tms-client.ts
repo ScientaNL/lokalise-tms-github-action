@@ -1,4 +1,4 @@
-import { BulkResult, CreateKeyData, Key, LokaliseApi, PaginatedResult } from "@lokalise/node-api";
+import { BulkResult, CreateKeyData, Key, LokaliseApi, PaginatedResult, UpdateKeyDataWithId } from "@lokalise/node-api";
 import { EventEmitter } from "node:events";
 import { Configuration } from "../configuration/configuration.js";
 import { SnapshotData } from "../snapshot.js";
@@ -6,6 +6,7 @@ import { ExtractedKey, TMSKey, TMSKeyWithTranslations } from "../translation-key
 
 interface InputKeysTMSKeysDiff<T> {
 	newKeys: ExtractedKey<T>[];
+	keysInUse: TMSKey[];
 	obsoleteKeys: TMSKey[];
 }
 
@@ -78,6 +79,7 @@ export class TMSClient {
 				page: cursor ? cursor.nextPage() : 1,
 				limit: this.limit,
 				include_translations: includeTranslations ? 1 : 0,
+				filter_archived: 'include',
 			});
 
 			keys = [...keys, ...cursor.items];
@@ -129,13 +131,16 @@ export class TMSClient {
 
 		const diff: InputKeysTMSKeysDiff<T> = {
 			newKeys: [],
+			keysInUse: [],
 			obsoleteKeys: [],
 		};
 
 		for (const inputKey of inputKeys) {
-			if (!tmsKeysMap.has(inputKey.originalId)) {
+			const tmsKey = tmsKeysMap.get(inputKey.originalId);
+			if (!tmsKey) {
 				diff.newKeys.push(inputKey);
 			} else {
+				diff.keysInUse.push(tmsKey);
 				tmsKeysMap.delete(inputKey.originalId);
 			}
 		}
@@ -176,6 +181,7 @@ export class TMSClient {
 			meaning: key.context,
 			tags: key.tags,
 			originalId: customAttributes.originalId,
+			isArchived: key.is_archived,
 		};
 	}
 
@@ -217,19 +223,39 @@ export class TMSClient {
 		);
 	}
 
-	public async tagKeys(keys: TMSKey[], tagName: string) {
-		return await this.api.keys().bulk_update(
-			{
-				keys: keys.map((key) => ({
-						tags: [tagName],
-						merge_tags: true,
-						key_id: key.tmsId,
-					}),
-				),
-			},
-			{
-				project_id: this.projectId,
-			},
+	public async restoreKeys(keys: TMSKey[], obsoleteTagName: string): Promise<BulkResult<Key>> {
+		const aggregatedBulkResult: BulkResult<Key> = {items: [], errors: []};
+
+		for (let index = 0; index < keys.length; index += this.limit) {
+			const bulkResult = await this.bulkUpdateKeys(
+				keys.slice(index, index + this.limit).map((key) => ({
+					key_id: key.tmsId,
+					is_archived: false,
+					tags: key.tags.filter((tag) => tag !== obsoleteTagName),
+					merge_tags: false,
+				})),
+			);
+			aggregatedBulkResult.items.push(...bulkResult.items);
+			aggregatedBulkResult.errors.push(...bulkResult.errors);
+		}
+
+		return aggregatedBulkResult;
+	}
+
+	public async tagKeys(keys: TMSKey[], tagName: string): Promise<BulkResult<Key>> {
+		return await this.bulkUpdateKeys(
+			keys.map((key) => ({
+				tags: [tagName],
+				merge_tags: true,
+				key_id: key.tmsId,
+			})),
 		);
+	}
+
+	private async bulkUpdateKeys(keys: UpdateKeyDataWithId[]): Promise<BulkResult<Key>> {
+		const {items, errors} = await this.api.keys().bulk_update({keys}, {project_id: this.projectId});
+
+		// Lokalise documents `errors` of a bulk update both as an array and as an object.
+		return {items, errors: Object.values(errors ?? {})};
 	}
 }

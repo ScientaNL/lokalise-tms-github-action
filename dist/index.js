@@ -165491,7 +165491,28 @@ class TagObsoleteKeysCommand {
             (0,core.info)(`Fetch keys currently stored in the TMS`);
             const tmsKeys = yield this.tmsClient.getKeys();
             (0,core.info)(`Keys fetched (${tmsKeys.length})`);
-            const { obsoleteKeys } = this.tmsClient.diffExtractedKeysWithTMSKeys(inputKeys, tmsKeys);
+            const { keysInUse, obsoleteKeys } = this.tmsClient.diffExtractedKeysWithTMSKeys(inputKeys, tmsKeys);
+            yield this.restoreKeysInUse(keysInUse);
+            yield this.tagObsoleteKeys(obsoleteKeys);
+        });
+    }
+    restoreKeysInUse(keysInUse) {
+        return tag_obsolete_keys_command_awaiter(this, void 0, void 0, function* () {
+            const keysToRestore = keysInUse.filter((key) => key.isArchived || key.tags.includes(this.obsoleteKeyTag));
+            if (!keysToRestore.length) {
+                (0,core.info)(`No keys to restore found`);
+                return;
+            }
+            (0,core.info)(`Restore keys that are in use again: ${keysToRestore.map((key) => key.tmsKeyName).join(', ')}`);
+            const result = yield this.tmsClient.restoreKeys(keysToRestore, this.obsoleteKeyTag);
+            if (result.errors.length) {
+                (0,core.warning)(`Error while restoring keys: ${JSON.stringify(result.errors)}`);
+            }
+            (0,core.info)(`${result.items.length} of ${keysToRestore.length} keys restored`);
+        });
+    }
+    tagObsoleteKeys(obsoleteKeys) {
+        return tag_obsolete_keys_command_awaiter(this, void 0, void 0, function* () {
             if (!obsoleteKeys.length) {
                 (0,core.info)(`No obsolete keys found`);
                 return;
@@ -171578,7 +171599,7 @@ class pkg_LokalisePkg {
     static async getVersion() {
         let pkg;
         try {
-            pkg = JSON.parse((await (0,promises_.readFile)(new URL(pkg_LokalisePkg.pkgPath(), "file:///home/luukvhoudt/development/os-projects/lokalise-tms-github-action/node_modules/@lokalise/node-api/dist/lokalise/pkg.js"))).toString());
+            pkg = JSON.parse((await (0,promises_.readFile)(new URL(pkg_LokalisePkg.pkgPath(), "file:///home/runner/work/lokalise-tms-github-action/lokalise-tms-github-action/node_modules/@lokalise/node-api/dist/lokalise/pkg.js"))).toString());
         }
         catch (_e) {
             pkg = null;
@@ -172873,6 +172894,7 @@ class TMSClient {
                     page: cursor ? cursor.nextPage() : 1,
                     limit: this.limit,
                     include_translations: includeTranslations ? 1 : 0,
+                    filter_archived: 'include',
                 });
                 keys = [...keys, ...cursor.items];
             } while (cursor.hasNextPage());
@@ -172909,13 +172931,16 @@ class TMSClient {
         }
         const diff = {
             newKeys: [],
+            keysInUse: [],
             obsoleteKeys: [],
         };
         for (const inputKey of inputKeys) {
-            if (!tmsKeysMap.has(inputKey.originalId)) {
+            const tmsKey = tmsKeysMap.get(inputKey.originalId);
+            if (!tmsKey) {
                 diff.newKeys.push(inputKey);
             }
             else {
+                diff.keysInUse.push(tmsKey);
                 tmsKeysMap.delete(inputKey.originalId);
             }
         }
@@ -172949,6 +172974,7 @@ class TMSClient {
             meaning: key.context,
             tags: key.tags,
             originalId: customAttributes.originalId,
+            isArchived: key.is_archived,
         };
     }
     createLokaliseCreateKeyDataOfTranslation(key) {
@@ -172981,17 +173007,36 @@ class TMSClient {
             });
         });
     }
+    restoreKeys(keys, obsoleteTagName) {
+        return tms_client_awaiter(this, void 0, void 0, function* () {
+            const aggregatedBulkResult = { items: [], errors: [] };
+            for (let index = 0; index < keys.length; index += this.limit) {
+                const bulkResult = yield this.bulkUpdateKeys(keys.slice(index, index + this.limit).map((key) => ({
+                    key_id: key.tmsId,
+                    is_archived: false,
+                    tags: key.tags.filter((tag) => tag !== obsoleteTagName),
+                    merge_tags: false,
+                })));
+                aggregatedBulkResult.items.push(...bulkResult.items);
+                aggregatedBulkResult.errors.push(...bulkResult.errors);
+            }
+            return aggregatedBulkResult;
+        });
+    }
     tagKeys(keys, tagName) {
         return tms_client_awaiter(this, void 0, void 0, function* () {
-            return yield this.api.keys().bulk_update({
-                keys: keys.map((key) => ({
-                    tags: [tagName],
-                    merge_tags: true,
-                    key_id: key.tmsId,
-                })),
-            }, {
-                project_id: this.projectId,
-            });
+            return yield this.bulkUpdateKeys(keys.map((key) => ({
+                tags: [tagName],
+                merge_tags: true,
+                key_id: key.tmsId,
+            })));
+        });
+    }
+    bulkUpdateKeys(keys) {
+        return tms_client_awaiter(this, void 0, void 0, function* () {
+            const { items, errors } = yield this.api.keys().bulk_update({ keys }, { project_id: this.projectId });
+            // Lokalise documents `errors` of a bulk update both as an array and as an object.
+            return { items, errors: Object.values(errors !== null && errors !== void 0 ? errors : {}) };
         });
     }
 }

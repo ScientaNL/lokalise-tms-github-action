@@ -18,6 +18,7 @@ function getKeys() {
 			meaning: "",
 			description: "",
 			tags: [],
+			isArchived: false,
 		},
 		{
 			tmsId: 1,
@@ -32,6 +33,7 @@ function getKeys() {
 			meaning: "",
 			description: "",
 			tags: [],
+			isArchived: false,
 		},
 	];
 }
