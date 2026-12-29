@@ -4,7 +4,7 @@ import { Command } from '../lib/command.js';
 import { Configuration } from '../lib/configuration/configuration.js';
 import { TMSClient } from '../lib/lokalise-api/tms-client.js';
 import { ReaderFactory } from '../lib/translation-files/reader-factory.js';
-import { ExtractedKey } from '../lib/translation-key.js';
+import { ExtractedKey, TMSKey } from '../lib/translation-key.js';
 
 export class TagObsoleteKeysCommand implements Command {
 	private readonly obsoleteKeyTag: string;
@@ -28,8 +28,32 @@ export class TagObsoleteKeysCommand implements Command {
 		const tmsKeys = await this.tmsClient.getKeys();
 		info(`Keys fetched (${tmsKeys.length})`);
 
-		const {obsoleteKeys} = this.tmsClient.diffExtractedKeysWithTMSKeys(inputKeys, tmsKeys);
+		const {keysInUse, obsoleteKeys} = this.tmsClient.diffExtractedKeysWithTMSKeys(inputKeys, tmsKeys);
 
+		await this.restoreKeysInUse(keysInUse);
+		await this.tagObsoleteKeys(obsoleteKeys);
+	}
+
+	private async restoreKeysInUse(keysInUse: TMSKey[]): Promise<void> {
+		const keysToRestore = keysInUse.filter((key) => key.isArchived || key.tags.includes(this.obsoleteKeyTag));
+
+		if (!keysToRestore.length) {
+			info(`No keys to restore found`);
+			return;
+		}
+
+		info(`Restore keys that are in use again: ${keysToRestore.map((key) => key.tmsKeyName).join(', ')}`);
+
+		const result = await this.tmsClient.restoreKeys(keysToRestore, this.obsoleteKeyTag);
+
+		if (result.errors.length) {
+			warning(`Error while restoring keys: ${JSON.stringify(result.errors)}`);
+		}
+
+		info(`${result.items.length} of ${keysToRestore.length} keys restored`);
+	}
+
+	private async tagObsoleteKeys(obsoleteKeys: TMSKey[]): Promise<void> {
 		if (!obsoleteKeys.length) {
 			info(`No obsolete keys found`);
 			return;

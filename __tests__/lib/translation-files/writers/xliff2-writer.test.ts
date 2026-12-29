@@ -22,6 +22,7 @@ function getKeys() {
 			meaning: "",
 			description: "",
 			tags: [],
+			isArchived: false,
 		},
 		{
 			tmsId: 1,
@@ -40,6 +41,7 @@ function getKeys() {
 			meaning: "",
 			description: "",
 			tags: [],
+			isArchived: false,
 		},
 	];
 }
@@ -162,6 +164,7 @@ test('XLIFF2 special chars', async () => {
 			meaning: "",
 			description: "",
 			tags: [],
+			isArchived: false,
 		},
 	]);
 
@@ -216,6 +219,7 @@ test('XLIFF2 placeholder', async () => {
 			meaning: "",
 			description: "",
 			tags: [],
+			isArchived: false,
 		},
 	]);
 
@@ -270,6 +274,7 @@ test('XLIFF2 pc', async () => {
 			meaning: "",
 			description: "",
 			tags: [],
+			isArchived: false,
 		},
 	]);
 

@@ -15,6 +15,7 @@ export interface TMSKey {
 	tags: string[];
 	meaning: string;
 	originalId: string;
+	isArchived: boolean;
 }
 
 export interface TMSKeyWithTranslations extends TMSKey {

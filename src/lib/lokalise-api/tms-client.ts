@@ -6,6 +6,7 @@ import { ExtractedKey, TMSKey, TMSKeyWithTranslations } from "../translation-key
 
 interface InputKeysTMSKeysDiff<T> {
 	newKeys: ExtractedKey<T>[];
+	keysInUse: TMSKey[];
 	obsoleteKeys: TMSKey[];
 }
 
@@ -78,6 +79,7 @@ export class TMSClient {
 				page: cursor ? cursor.nextPage() : 1,
 				limit: this.limit,
 				include_translations: includeTranslations ? 1 : 0,
+				filter_archived: 'include',
 			});
 
 			keys = [...keys, ...cursor.items];
@@ -129,13 +131,16 @@ export class TMSClient {
 
 		const diff: InputKeysTMSKeysDiff<T> = {
 			newKeys: [],
+			keysInUse: [],
 			obsoleteKeys: [],
 		};
 
 		for (const inputKey of inputKeys) {
-			if (!tmsKeysMap.has(inputKey.originalId)) {
+			const tmsKey = tmsKeysMap.get(inputKey.originalId);
+			if (!tmsKey) {
 				diff.newKeys.push(inputKey);
 			} else {
+				diff.keysInUse.push(tmsKey);
 				tmsKeysMap.delete(inputKey.originalId);
 			}
 		}
@@ -176,6 +181,7 @@ export class TMSClient {
 			meaning: key.context,
 			tags: key.tags,
 			originalId: customAttributes.originalId,
+			isArchived: key.is_archived,
 		};
 	}
 
@@ -215,6 +221,30 @@ export class TMSClient {
 				project_id: this.projectId,
 			},
 		);
+	}
+
+	public async restoreKeys(keys: TMSKey[], obsoleteTagName: string): Promise<BulkResult<Key>> {
+		const aggregatedBulkResult: BulkResult<Key> = {items: [], errors: []};
+
+		for (let index = 0; index < keys.length; index += this.limit) {
+			const bulkResult = await this.api.keys().bulk_update(
+				{
+					keys: keys.slice(index, index + this.limit).map((key) => ({
+						key_id: key.tmsId,
+						is_archived: false,
+						tags: key.tags.filter((tag) => tag !== obsoleteTagName),
+						merge_tags: false,
+					})),
+				},
+				{
+					project_id: this.projectId,
+				},
+			);
+			aggregatedBulkResult.items.push(...bulkResult.items);
+			aggregatedBulkResult.errors.push(...bulkResult.errors);
+		}
+
+		return aggregatedBulkResult;
 	}
 
 	public async tagKeys(keys: TMSKey[], tagName: string) {
