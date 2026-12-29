@@ -73,6 +73,52 @@ test('Removes the obsolete tag from a key in use that is not archived', async ()
 	]);
 });
 
+test('Restores an archived key in use that has no obsolete tag', async () => {
+	await runCommand(['Preset'], [lokaliseKey(1, 'Preset', ['json'], true)]);
+
+	expect(mockBulkUpdate.mock.calls).toEqual([
+		[{keys: [{key_id: 1, is_archived: false, tags: ['json'], merge_tags: false}]}, {project_id: 'project'}],
+	]);
+});
+
+test.each([
+	['an empty array', []],
+	['an empty object', {}],
+	['nothing', undefined],
+])('Tags obsolete keys after a restore when Lokalise returns %s as errors', async (_, errors) => {
+	mockBulkUpdate.mockResolvedValue({items: [], errors});
+
+	await runCommand(['Preset'], [
+		lokaliseKey(1, 'Preset', ['json', 'Obsolete'], true),
+		lokaliseKey(2, 'Gone', ['json'], false),
+	]);
+
+	expect(mockBulkUpdate.mock.calls.map(([{keys}]) => keys)).toEqual([
+		[{key_id: 1, is_archived: false, tags: ['json'], merge_tags: false}],
+		[{key_id: 2, tags: ['Obsolete'], merge_tags: true}],
+	]);
+});
+
+test.each([
+	['an array', [{message: 'Key is locked'}]],
+	['an object', {1: {message: 'Key is locked'}}],
+])('Reports restore errors that Lokalise returns as %s', async (_, errors) => {
+	mockBulkUpdate.mockResolvedValue({items: [], errors});
+	const client = new TMSClient('api-key', 'project', {platforms: ['web']} as unknown as Configuration['lokalise']);
+
+	const result = await client.restoreKeys([{
+		tmsId: 1,
+		tmsKeyName: 'Preset',
+		originalId: 'Preset',
+		description: '',
+		meaning: '',
+		tags: ['json'],
+		isArchived: true,
+	}], 'Obsolete');
+
+	expect(result.errors).toEqual([{message: 'Key is locked'}]);
+});
+
 test('Leaves an active key as it is and only tags an obsolete key', async () => {
 	await runCommand(['Preset'], [
 		lokaliseKey(1, 'Preset', ['json'], false),

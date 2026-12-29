@@ -173011,16 +173011,12 @@ class TMSClient {
         return tms_client_awaiter(this, void 0, void 0, function* () {
             const aggregatedBulkResult = { items: [], errors: [] };
             for (let index = 0; index < keys.length; index += this.limit) {
-                const bulkResult = yield this.api.keys().bulk_update({
-                    keys: keys.slice(index, index + this.limit).map((key) => ({
-                        key_id: key.tmsId,
-                        is_archived: false,
-                        tags: key.tags.filter((tag) => tag !== obsoleteTagName),
-                        merge_tags: false,
-                    })),
-                }, {
-                    project_id: this.projectId,
-                });
+                const bulkResult = yield this.bulkUpdateKeys(keys.slice(index, index + this.limit).map((key) => ({
+                    key_id: key.tmsId,
+                    is_archived: false,
+                    tags: key.tags.filter((tag) => tag !== obsoleteTagName),
+                    merge_tags: false,
+                })));
                 aggregatedBulkResult.items.push(...bulkResult.items);
                 aggregatedBulkResult.errors.push(...bulkResult.errors);
             }
@@ -173029,15 +173025,18 @@ class TMSClient {
     }
     tagKeys(keys, tagName) {
         return tms_client_awaiter(this, void 0, void 0, function* () {
-            return yield this.api.keys().bulk_update({
-                keys: keys.map((key) => ({
-                    tags: [tagName],
-                    merge_tags: true,
-                    key_id: key.tmsId,
-                })),
-            }, {
-                project_id: this.projectId,
-            });
+            return yield this.bulkUpdateKeys(keys.map((key) => ({
+                tags: [tagName],
+                merge_tags: true,
+                key_id: key.tmsId,
+            })));
+        });
+    }
+    bulkUpdateKeys(keys) {
+        return tms_client_awaiter(this, void 0, void 0, function* () {
+            const { items, errors } = yield this.api.keys().bulk_update({ keys }, { project_id: this.projectId });
+            // Lokalise documents `errors` of a bulk update both as an array and as an object.
+            return { items, errors: Object.values(errors !== null && errors !== void 0 ? errors : {}) };
         });
     }
 }
